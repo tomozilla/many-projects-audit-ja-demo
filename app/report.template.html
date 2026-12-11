@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forgotten-lock audit</title>
+<style>
+  :root { --red: #c62828; --red-bg: #fdecea; --amber: #b26a00; --amber-bg: #fff4e0; --green: #2e7d32; --green-bg: #e8f5e9; --info: #455a64; --info-bg: #eceff1; --line: #dde1e4; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f6f7f8; color: #1c2024; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 10px; }
+  .meta { color: #5f6b73; font-size: 13px; }
+  table { border-collapse: collapse; width: 100%; background: #fff; border: 1px solid var(--line); }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: #5f6b73; background: #fafbfb; }
+  td.cell { text-align: center; font-weight: 600; }
+  td.name { white-space: nowrap; font-weight: 600; }
+  .red { background: var(--red-bg); color: var(--red); }
+  .amber { background: var(--amber-bg); color: var(--amber); }
+  .green { background: var(--green-bg); color: var(--green); }
+  .info { background: var(--info-bg); color: var(--info); }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .new { background: #1c2024; color: #fff; }
+  .project { background: #fff; border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; }
+  .project > header { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .project > header b { font-size: 16px; }
+  .finding { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .finding:last-child { border-bottom: 0; }
+  .finding .obj { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  .finding .detail { color: #3d464d; margin: 4px 0; }
+  .fix { display: flex; gap: 8px; align-items: flex-start; }
+  .fix code { flex: 1; display: block; background: #f3f4f5; padding: 6px 8px; border-radius: 4px; font-size: 12.5px; white-space: pre-wrap; word-break: break-all; }
+  button { font: inherit; font-size: 12px; padding: 4px 10px; border: 1px solid #b9c0c5; border-radius: 4px; background: #fff; cursor: pointer; }
+  .muted { color: #5f6b73; font-size: 13px; }
+  .toolbar { display: flex; gap: 16px; align-items: center; margin: 14px 0 0; font-size: 14px; }
+  .empty { padding: 12px 14px; color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Forgotten-lock audit</h1>
+  <div class="meta" id="meta"></div>
+  <div class="toolbar"><label><input type="checkbox" id="onlyNew"> show only findings that are new since the last run</label></div>
+
+  <h2>Projects × checks</h2>
+  <div class="muted" style="margin-bottom:8px">red = reachable with the publishable key alone · amber = any signed-in user · info = check by eye · a number is how many findings</div>
+  <table id="matrix"></table>
+
+  <h2>Findings</h2>
+  <div id="projects"></div>
+
+  <h2>Fixed since the last run</h2>
+  <div id="fixed"></div>
+</main>
+<script>
+const report = /*DATA*/null;
+const CHECKS = [
+  ['rls_off', 'RLS off'],
+  ['open_policy', 'Open policy'],
+  ['definer_fn_anon', 'Definer fn (anon)'],
+  ['definer_fn_authenticated', 'Definer fn (signed-in)'],
+  ['view_bypass', 'View skips RLS'],
+  ['rls_no_policy', 'RLS, no policy'],
+  ['advisor', 'Advisor only'],
+];
+const RANK = { red: 1, amber: 2, info: 3 };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const when = (iso) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+const column = (f) => (f.source === 'advisor' ? 'advisor' : f.check);
+const worst = (list) => list.reduce((w, f) => (RANK[f.severity] < RANK[w] ? f.severity : w), 'info');
+
+function render() {
+  const onlyNew = document.getElementById('onlyNew').checked;
+  const pick = (r) => r.findings.filter((f) => !onlyNew || f.isNew);
+  document.getElementById('meta').textContent =
+    `Run ${when(report.ranAt)}` + (report.previousRanAt ? ` · compared with ${when(report.previousRanAt)}` : ' · first run, nothing to compare with');
+
+  let head = '<tr><th>Project</th>' + CHECKS.map(([, label]) => `<th>${label}</th>`).join('') + '<th>New</th><th>Time</th></tr>';
+  const rows = report.results.map((r) => {
+    if (r.error) return `<tr><td class="name">${esc(r.project)}</td><td colspan="${CHECKS.length + 2}" class="muted">${esc(r.error)}</td></tr>`;
+    const list = pick(r);
+    const cells = CHECKS.map(([id]) => {
+      const hits = list.filter((f) => column(f) === id);
+      return hits.length ? `<td class="cell ${worst(hits)}">${hits.length}</td>` : '<td class="cell green">✓</td>';
+    }).join('');
+    const fresh = r.findings.filter((f) => f.isNew).length;
+    return `<tr><td class="name">${esc(r.project)}</td>${cells}<td class="cell">${fresh ? `<span class="chip new">${fresh}</span>` : '–'}</td><td class="muted">${r.seconds}s</td></tr>`;
+  });
+  document.getElementById('matrix').innerHTML = head + rows.join('');
+
+  document.getElementById('projects').innerHTML = report.results.map((r) => {
+    const list = pick(r).slice().sort((a, b) => RANK[a.severity] - RANK[b.severity]);
+    const n = (s) => r.findings.filter((f) => f.severity === s).length;
+    const summary = r.error ? `<span class="muted">${esc(r.error)}</span>`
+      : `<span class="chip red">${n('red')} red</span><span class="chip amber">${n('amber')} amber</span><span class="chip info">${n('info')} info</span>`;
+    const body = r.error ? '' : list.length ? list.map((f) => `
+      <div class="finding">
+        <span class="chip ${f.severity}">${f.severity}</span> ${f.isNew ? '<span class="chip new">new</span>' : ''}
+        <span class="obj">${esc(f.object)}</span> <span class="muted">· ${esc(f.check)} · ${f.source === 'advisor' ? 'from the advisor' : f.advisorToo ? 'the advisor flags this object too' : 'the advisor does not flag this'}</span>
+        <div class="detail">${esc(f.detail)}</div>
+        <div class="fix"><code>${esc(f.fix)}</code><button data-copy="${esc(f.fix)}">Copy</button></div>
+      </div>`).join('') : `<div class="empty">${onlyNew ? 'Nothing new.' : 'No findings.'}</div>`;
+    return `<section class="project"><header><b>${esc(r.project)}</b>${summary}</header>${body}</section>`;
+  }).join('');
+
+  document.getElementById('fixed').innerHTML = !report.previousRanAt ? '<div class="muted">First run.</div>'
+    : report.fixed.length ? '<table><tr><th>Project</th><th>Was</th><th>Object</th><th>Check</th></tr>' + report.fixed.map((f) =>
+      `<tr><td>${esc(f.project)}</td><td><span class="chip ${f.severity}">${f.severity}</span></td><td class="obj">${esc(f.object)}</td><td>${esc(f.check)}</td></tr>`).join('') + '</table>'
+    : '<div class="muted">Nothing disappeared since the last run.</div>';
+}
+document.getElementById('onlyNew').addEventListener('change', render);
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-copy]');
+  if (!b) return;
+  await navigator.clipboard.writeText(b.dataset.copy);
+  b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1200);
+});
+if (report) render(); else document.body.textContent = 'No data: run node scripts/audit-all.mjs first.';
+</script>
+</body>
+</html>

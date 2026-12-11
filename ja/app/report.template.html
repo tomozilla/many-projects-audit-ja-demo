@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鍵のかけ忘れ監査</title>
+<style>
+  :root { --red: #c62828; --red-bg: #fdecea; --amber: #b26a00; --amber-bg: #fff4e0; --green: #2e7d32; --green-bg: #e8f5e9; --info: #455a64; --info-bg: #eceff1; --line: #dde1e4; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f6f7f8; color: #1c2024; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 10px; }
+  .meta { color: #5f6b73; font-size: 13px; }
+  table { border-collapse: collapse; width: 100%; background: #fff; border: 1px solid var(--line); }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: #5f6b73; background: #fafbfb; }
+  td.cell { text-align: center; font-weight: 600; }
+  td.name { white-space: nowrap; font-weight: 600; }
+  .red { background: var(--red-bg); color: var(--red); }
+  .amber { background: var(--amber-bg); color: var(--amber); }
+  .green { background: var(--green-bg); color: var(--green); }
+  .info { background: var(--info-bg); color: var(--info); }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .new { background: #1c2024; color: #fff; }
+  .project { background: #fff; border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; }
+  .project > header { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .project > header b { font-size: 16px; }
+  .finding { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .finding:last-child { border-bottom: 0; }
+  .finding .obj { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+  .finding .detail { color: #3d464d; margin: 4px 0; }
+  .fix { display: flex; gap: 8px; align-items: flex-start; }
+  .fix code { flex: 1; display: block; background: #f3f4f5; padding: 6px 8px; border-radius: 4px; font-size: 12.5px; white-space: pre-wrap; word-break: break-all; }
+  button { font: inherit; font-size: 12px; padding: 4px 10px; border: 1px solid #b9c0c5; border-radius: 4px; background: #fff; cursor: pointer; }
+  .muted { color: #5f6b73; font-size: 13px; }
+  .toolbar { display: flex; gap: 16px; align-items: center; margin: 14px 0 0; font-size: 14px; }
+  .empty { padding: 12px 14px; color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <h1>鍵のかけ忘れ監査</h1>
+  <div class="meta" id="meta"></div>
+  <div class="toolbar"><label><input type="checkbox" id="onlyNew"> 前回から新しく出た検出だけを表示</label></div>
+
+  <h2>プロジェクト × チェック</h2>
+  <div class="muted" style="margin-bottom:8px">red = 公開キー（publishable key）だけで届く · amber = ログインした人なら誰でも · info = 目で確認 · 数字は検出の件数</div>
+  <table id="matrix"></table>
+
+  <h2>検出結果</h2>
+  <div id="projects"></div>
+
+  <h2>前回から直ったもの</h2>
+  <div id="fixed"></div>
+</main>
+<script>
+const report = /*DATA*/null;
+const CHECKS = [
+  ['rls_off', 'RLS オフ'],
+  ['open_policy', '誰でも通すポリシー'],
+  ['definer_fn_anon', 'Definer 関数（anon）'],
+  ['definer_fn_authenticated', 'Definer 関数（ログイン済み）'],
+  ['view_bypass', 'RLS を飛ばすビュー'],
+  ['rls_no_policy', 'RLS あり・ポリシーなし'],
+  ['advisor', 'アドバイザーのみ'],
+];
+const RANK = { red: 1, amber: 2, info: 3 };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const when = (iso) => new Date(iso).toLocaleString('ja-JP', { dateStyle: 'medium', timeStyle: 'short' });
+const column = (f) => (f.source === 'advisor' ? 'advisor' : f.check);
+const worst = (list) => list.reduce((w, f) => (RANK[f.severity] < RANK[w] ? f.severity : w), 'info');
+
+function render() {
+  const onlyNew = document.getElementById('onlyNew').checked;
+  const pick = (r) => r.findings.filter((f) => !onlyNew || f.isNew);
+  document.getElementById('meta').textContent =
+    `実行 ${when(report.ranAt)}` + (report.previousRanAt ? ` · 比較対象 ${when(report.previousRanAt)}` : ' · 初回の実行のため比較対象なし');
+
+  let head = '<tr><th>プロジェクト</th>' + CHECKS.map(([, label]) => `<th>${label}</th>`).join('') + '<th>新規</th><th>所要時間</th></tr>';
+  const rows = report.results.map((r) => {
+    if (r.error) return `<tr><td class="name">${esc(r.project)}</td><td colspan="${CHECKS.length + 2}" class="muted">${esc(r.error)}</td></tr>`;
+    const list = pick(r);
+    const cells = CHECKS.map(([id]) => {
+      const hits = list.filter((f) => column(f) === id);
+      return hits.length ? `<td class="cell ${worst(hits)}">${hits.length}</td>` : '<td class="cell green">✓</td>';
+    }).join('');
+    const fresh = r.findings.filter((f) => f.isNew).length;
+    return `<tr><td class="name">${esc(r.project)}</td>${cells}<td class="cell">${fresh ? `<span class="chip new">${fresh}</span>` : '–'}</td><td class="muted">${r.seconds}秒</td></tr>`;
+  });
+  document.getElementById('matrix').innerHTML = head + rows.join('');
+
+  document.getElementById('projects').innerHTML = report.results.map((r) => {
+    const list = pick(r).slice().sort((a, b) => RANK[a.severity] - RANK[b.severity]);
+    const n = (s) => r.findings.filter((f) => f.severity === s).length;
+    const summary = r.error ? `<span class="muted">${esc(r.error)}</span>`
+      : `<span class="chip red">${n('red')} red</span><span class="chip amber">${n('amber')} amber</span><span class="chip info">${n('info')} info</span>`;
+    const body = r.error ? '' : list.length ? list.map((f) => `
+      <div class="finding">
+        <span class="chip ${f.severity}">${f.severity}</span> ${f.isNew ? '<span class="chip new">新規</span>' : ''}
+        <span class="obj">${esc(f.object)}</span> <span class="muted">· ${esc(f.check)} · ${f.source === 'advisor' ? 'アドバイザーの検出' : f.advisorToo ? 'アドバイザーもこのオブジェクトを指摘' : 'アドバイザーは指摘していない'}</span>
+        <div class="detail">${esc(f.detail)}</div>
+        <div class="fix"><code>${esc(f.fix)}</code><button data-copy="${esc(f.fix)}">コピー</button></div>
+      </div>`).join('') : `<div class="empty">${onlyNew ? '新しい検出はありません。' : '検出はありません。'}</div>`;
+    return `<section class="project"><header><b>${esc(r.project)}</b>${summary}</header>${body}</section>`;
+  }).join('');
+
+  document.getElementById('fixed').innerHTML = !report.previousRanAt ? '<div class="muted">初回の実行です。</div>'
+    : report.fixed.length ? '<table><tr><th>プロジェクト</th><th>以前の重要度</th><th>オブジェクト</th><th>チェック</th></tr>' + report.fixed.map((f) =>
+      `<tr><td>${esc(f.project)}</td><td><span class="chip ${f.severity}">${f.severity}</span></td><td class="obj">${esc(f.object)}</td><td>${esc(f.check)}</td></tr>`).join('') + '</table>'
+    : '<div class="muted">前回から消えた検出はありません。</div>';
+}
+document.getElementById('onlyNew').addEventListener('change', render);
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-copy]');
+  if (!b) return;
+  await navigator.clipboard.writeText(b.dataset.copy);
+  b.textContent = 'コピーしました'; setTimeout(() => (b.textContent = 'コピー'), 1200);
+});
+if (report) render(); else document.body.textContent = 'データがありません: 先に node scripts/audit-all.mjs を実行してください。';
+</script>
+</body>
+</html>
