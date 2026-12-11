@@ -61,7 +61,7 @@ for (const p of projects) {
         const base = r.object.split(/[ (]/)[0]; // "public.t / "policy"" or "public.fn(args)" -> "public.t" / "public.fn"
         entry.findings.push({ source: 'audit.sql', check: r.check, severity: r.severity, object: r.object, detail: r.detail, fix: r.fix, advisorToo: advisorObjects.has(base) });
       }
-      // Advisor lints that audit.sql has no row for (so nothing is lost by using our query).
+      // Advisor lints on objects audit.sql has no row for. A different lint on an object we already list is not shown separately.
       const ours = new Set(rows.map((r) => r.object.split(/[ (]/)[0]));
       for (const l of lints) {
         const obj = lintObject(l);

@@ -36,7 +36,7 @@ from policies p where (p.qual = 'true' or (p.qual = '' and p.with_check = 'true'
 union all
 -- 4) anon が実行できる SECURITY DEFINER 関数（所有者の権限で動く）
 select 'definer_fn_anon', 'red', n.nspname || '.' || pr.proname || '(' || pg_get_function_identity_arguments(pr.oid) || ')',
-       'SECURITY DEFINER で anon が実行できる（新しい関数は既定で PUBLIC・anon・authenticated に実行権限が付く）',
+       'SECURITY DEFINER で anon が実行できる（自動の権限がまだあるプロジェクトでは、新しい関数に PUBLIC・anon・authenticated の実行権限が付く）',
        format('revoke execute on function %I.%I(%s) from public, anon, authenticated;  -- そのあと必要なロールにだけ grant する', n.nspname, pr.proname, pg_get_function_identity_arguments(pr.oid))
 from pg_proc pr join pg_namespace n on n.oid = pr.pronamespace
 where n.nspname in (select schema from exposed) and pr.prosecdef and has_function_privilege('anon', pr.oid, 'execute')

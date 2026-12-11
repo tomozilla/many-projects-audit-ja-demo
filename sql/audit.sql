@@ -36,7 +36,7 @@ from policies p where (p.qual = 'true' or (p.qual = '' and p.with_check = 'true'
 union all
 -- 4) SECURITY DEFINER function that anon may execute (it runs with its owner's rights)
 select 'definer_fn_anon', 'red', n.nspname || '.' || pr.proname || '(' || pg_get_function_identity_arguments(pr.oid) || ')',
-       'SECURITY DEFINER and executable by anon (a new function is granted to PUBLIC, anon and authenticated by default)',
+       'SECURITY DEFINER and executable by anon (on projects that still have the automatic grants, a new function is granted to PUBLIC, anon and authenticated)',
        format('revoke execute on function %I.%I(%s) from public, anon, authenticated;  -- then grant it to the role that needs it', n.nspname, pr.proname, pg_get_function_identity_arguments(pr.oid))
 from pg_proc pr join pg_namespace n on n.oid = pr.pronamespace
 where n.nspname in (select schema from exposed) and pr.prosecdef and has_function_privilege('anon', pr.oid, 'execute')

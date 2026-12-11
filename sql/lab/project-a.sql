@@ -20,7 +20,7 @@ drop policy if exists "anyone can read" on public.a_contact_form;
 create policy "anyone can send" on public.a_contact_form for insert to anon with check (true);
 create policy "anyone can read" on public.a_contact_form for select to anon using (true);
 
--- gap 4: a SECURITY DEFINER function in public (a new function is granted to PUBLIC, anon and authenticated by default)
+-- gap 4: a SECURITY DEFINER function in public (on projects that still have the automatic grants, a new function is granted to PUBLIC, anon and authenticated)
 create or replace function public.a_monthly_total() returns bigint language sql security definer set search_path = '' as $$
   select coalesce(sum(amount), 0) from public.a_invoices;
 $$;

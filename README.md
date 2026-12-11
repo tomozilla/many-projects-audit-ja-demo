@@ -36,6 +36,7 @@ Page/UI texts and code comments are English. Japanese copies (Japanese comments 
 - **Projects you own and may audit.** Run the `sql/lab/` files only in throwaway projects. I used two Pro projects (Micro compute) in one organization; nothing here needs Pro except the leaked-password setting mentioned below.
 - The Supabase CLI, logged in (`supabase login`), or `SUPABASE_ACCESS_TOKEN` set to **your own** personal access token. I used CLI 2.117.0.
 - Node.js 18+ (built-in modules only).
+- My lab projects still had the automatic grants for new tables and functions in `public` (`anon`, `authenticated`, `service_role`). Per the docs ([Securing your API](https://supabase.com/docs/guides/api/securing-your-api)), Supabase is moving the platform default to revoke them. On a project with the new default, the `sql/lab/` files will not reproduce as written until you add `grant` statements (not tested).
 
 ## Steps (how-to)
 
@@ -49,7 +50,7 @@ Page/UI texts and code comments are English. Japanese copies (Japanese comments 
 4. Terminal: `bash scripts/check-loop.sh <name-prefix>`.
 5. Fix: `sql/lab/fix-a.sql`, `sql/lab/fix-b.sql`. Then steps 2 and 4 again.
 
-Note for the CLI: `--project-ref` alone was refused ("only applies ... with --linked"); `--linked --project-ref <ref>` worked without `supabase link`. The CLI writes a small `supabase/.temp` folder in the folder you run it from; both scripts run it in a temporary folder.
+Note for the CLI: `--project-ref` alone was refused ("only applies ... with --linked"); `--linked --project-ref <ref>` worked without `supabase link`. The CLI writes a small `supabase/.temp` folder in the folder you run it from; both scripts run it in a temporary folder. The current [CLI reference](https://supabase.com/docs/reference/cli/supabase-db-advisors) marks `--linked` / `--project-ref` as deprecated in favour of `--remote=<ref>` (removed in v4) and says `db advisors` is planned for deprecation; I only ran the form used here, on 2.117.0.
 
 ## The report (`app/`)
 
@@ -60,7 +61,7 @@ open app/report.html
 
 - It refuses to run without `--prefix` or `--all`, so you do not audit a project by accident.
 - Paused projects are listed as skipped and not queried.
-- Each finding says whether the Advisor flags the same object; lints that only the Advisor reports (for example Auth settings) go to the "Advisor only" column.
+- Each finding says whether the Advisor flags the same object; Advisor lints on objects that `audit.sql` has no row for (for example Auth settings) go to the "Advisor only" column. A different Advisor lint on an object that is already listed is not shown separately.
 - "New" and "Fixed since the last run" compare project + check + object with `out/latest.json` of the previous run.
 - The page contains project names, object names and fix hints, but no project refs and no keys. Still, it is a list of what is open where: **keep `out/` and `app/report.html` private** (both are git-ignored).
 
@@ -70,7 +71,7 @@ Run time on my two projects: about 6 seconds per project (one advisor call and o
 
 - The dashboard Security Advisor and `supabase db advisors` flagged the table without RLS, the view, and the definer functions. They did **not** flag the anon `SELECT ... using (true)` policy on the contact form, nor the "every signed-in user reads every ticket" policy. The dashboard lint "RLS Policy Always True" says that `SELECT` policies with `USING (true)` are excluded on purpose; it flagged only the `INSERT ... with check (true)`, and that lint did not appear in the CLI output.
 - With only the publishable key, the planted `b_close_ticket()` closed a ticket (204).
-- A new function in `public` had `EXECUTE` for `PUBLIC` **and** separate grants for `anon`, `authenticated`, `service_role`. `revoke ... from public` alone left anon able to call it; the fix is `from public, anon, authenticated` (then grant to the role that needs it).
+- In my lab projects (which still had the automatic grants), a new function in `public` had `EXECUTE` for `PUBLIC` **and** separate grants for `anon`, `authenticated`, `service_role`. `revoke ... from public` alone left anon able to call it; the fix is `from public, anon, authenticated` (then grant to the role that needs it).
 - Default privileges: the four `alter default privileges ... in schema public` lines from the docs page "Securing your API" closed new **tables** for anon, but a new **function** was still callable by anon and signed-in users (per-schema defaults add to the global ones, and the global default gives `EXECUTE` to `PUBLIC`). This closed new functions in my test: `alter default privileges for role postgres revoke execute on functions from public;` (no `in schema`, applies to every schema) plus `alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated;`. I put the defaults back afterwards.
 - A function that had been left behind by an earlier, unrelated experiment showed up in the audit (`drop schema ... cascade` had not removed a SQL function in `public` that read from that schema).
 - After the fixes, a non-agent calling the old `returns void` close function got 204 while nothing changed (RLS makes a refused update "0 rows", not an error). `fix-b.sql` makes it return the number of tickets it closed.

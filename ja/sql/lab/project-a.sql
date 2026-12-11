@@ -20,7 +20,7 @@ drop policy if exists "anyone can read" on public.a_contact_form;
 create policy "anyone can send" on public.a_contact_form for insert to anon with check (true);
 create policy "anyone can read" on public.a_contact_form for select to anon using (true);
 
--- 穴4: public にある SECURITY DEFINER 関数（新しい関数は既定で PUBLIC・anon・authenticated に実行権限が付く）
+-- 穴4: public にある SECURITY DEFINER 関数（自動の権限がまだあるプロジェクトでは、新しい関数に PUBLIC・anon・authenticated の実行権限が付く）
 create or replace function public.a_monthly_total() returns bigint language sql security definer set search_path = '' as $$
   select coalesce(sum(amount), 0) from public.a_invoices;
 $$;

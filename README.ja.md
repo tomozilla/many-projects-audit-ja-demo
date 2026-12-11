@@ -36,6 +36,7 @@ Qiitaの日本語の記事2本（手順編と、レポートのページの記�
 - **自分が管理していて、点検してよいプロジェクト**。`sql/lab/` のファイルは使い捨てのプロジェクトでだけ流してください。私は1つの組織のProプロジェクト2つ（Micro）を使いました。下に書いた「漏えいしたパスワードの確認」以外は、Proでなくても動くはずです。
 - Supabase CLI（`supabase login` 済み）、または `SUPABASE_ACCESS_TOKEN` に**自分の**個人アクセストークン。私はCLI 2.117.0を使いました。
 - Node.js 18以上（標準の機能だけ）。
+- 私の検証用プロジェクトには、`public` の新しい表・関数に自動でつく権限（`anon`・`authenticated`・`service_role`）がまだありました。ドキュメント（[Securing your API](https://supabase.com/docs/guides/api/securing-your-api)）によると、Supabaseはこの自動の権限をやめる方向に切り替えを進めています。切り替え済みのプロジェクトでは、`sql/lab/` のファイルは `grant` を足さないとそのままでは再現しないはずです（試していません）。
 
 ## 手順（手順編）
 
@@ -49,7 +50,7 @@ Qiitaの日本語の記事2本（手順編と、レポートのページの記�
 4. ターミナル：`bash scripts/check-loop.sh <名前の先頭>`。
 5. 直す：`sql/lab/fix-a.sql`、`sql/lab/fix-b.sql`。そのあと手順2と4をもう一度。
 
-CLIについて：`--project-ref` だけでは断られました（「`--linked` と一緒のときだけ」）。`--linked --project-ref <ref>` なら `supabase link` なしで動きました。CLIは実行した場所に小さな `supabase/.temp` フォルダを作るので、2つのスクリプトは一時フォルダの中でCLIを動かします。
+CLIについて：`--project-ref` だけでは断られました（「`--linked` と一緒のときだけ」）。`--linked --project-ref <ref>` なら `supabase link` なしで動きました。CLIは実行した場所に小さな `supabase/.temp` フォルダを作るので、2つのスクリプトは一時フォルダの中でCLIを動かします。いまの[CLIリファレンス](https://supabase.com/docs/reference/cli/supabase-db-advisors)では、`--linked` / `--project-ref` は非推奨で `--remote=<ref>` を使うように書かれていて（v4で削除予定）、`db advisors` も将来廃止の予定とのことです。私は 2.117.0 でここに書いた形しか試していません。
 
 ## レポート（`app/`）
 
@@ -60,7 +61,7 @@ open app/report.html
 
 - `--prefix` か `--all` がないと動きません。うっかり他のプロジェクトを点検しないためです。
 - 一時停止中のプロジェクトは、問い合わせずに「skipped」と出します。
-- 各項目に、Advisorも同じ対象を出しているかを書きます。Advisorだけが出したもの（Authの設定など）は「Advisor only」の列に入ります。
+- 各項目に、Advisorも同じ対象を出しているかを書きます。`audit.sql` に行がない対象についてのAdvisorの指摘（Authの設定など）は「Advisor only」の列に入ります。すでに出ている対象についての別のAdvisorの指摘は、別の行としては出しません。
 - 「New」と「前回から消えたもの」は、前回の `out/latest.json` と「プロジェクト＋チェック＋対象」で比べます。
 - ページにはプロジェクト名・表や関数の名前・直し方の例が入りますが、プロジェクトの ref と鍵は入れていません。それでも「どこが開いているか」の一覧なので、**`out/` と `app/report.html` は外に出さないでください**（どちらも git の対象外にしてあります）。
 
@@ -70,7 +71,7 @@ open app/report.html
 
 - ダッシュボードのSecurity Advisorと `supabase db advisors` は、RLSのない表、ビュー、definer関数を出しました。**出さなかった**のは、問い合わせフォームの anon 向け `SELECT ... using (true)` と、「ログインした人ならだれでも全部の問い合わせを読める」ルールです。ダッシュボードの「RLS Policy Always True」は、`USING (true)` の `SELECT` はわざと対象外だと書いていて、出したのは `INSERT ... with check (true)` だけでした。このチェックはCLIの結果には出ませんでした。
 - 公開鍵だけで、仕込んだ `b_close_ticket()` が問い合わせを「完了」にしました（204）。
-- `public` の新しい関数には、`PUBLIC` の `EXECUTE` に**加えて** `anon`・`authenticated`・`service_role` への個別の実行権がありました。`revoke ... from public` だけでは anon はまだ呼べました。直し方は `from public, anon, authenticated`（必要な役割に grant し直す）。
+- 私の検証用プロジェクト（自動の権限がまだあるもの）では、`public` の新しい関数には、`PUBLIC` の `EXECUTE` に**加えて** `anon`・`authenticated`・`service_role` への個別の実行権がありました。`revoke ... from public` だけでは anon はまだ呼べました。直し方は `from public, anon, authenticated`（必要な役割に grant し直す）。
 - デフォルトの権限：ドキュメント「Securing your API」の `alter default privileges ... in schema public` 4行で、新しい**表**は anon から閉じましたが、新しい**関数**は anon もログインした人もまだ呼べました（スキーマごとの設定は全体の設定に足すもので、全体の初期値は `PUBLIC` に `EXECUTE` を与えるため）。私の試験で新しい関数が閉じたのは、`alter default privileges for role postgres revoke execute on functions from public;`（`in schema` なし。全スキーマに効く）と `alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated;` の組み合わせです。試したあと元に戻しました。
 - 以前の別の検証の残り物の関数が、点検で見つかりました（`drop schema ... cascade` では、そのスキーマを読む `public` のSQL関数は消えませんでした）。
 - 直したあと、担当者でない人が古い `returns void` の完了関数を呼ぶと、何も変わらないのに204が返りました（RLSで止められた更新はエラーではなく「0件」）。`fix-b.sql` では、完了にした件数を返すようにしています。

@@ -61,7 +61,7 @@ for (const p of projects) {
         const base = r.object.split(/[ (]/)[0]; // "public.t / "policy"" や "public.fn(args)" -> "public.t" / "public.fn"
         entry.findings.push({ source: 'audit.sql', check: r.check, severity: r.severity, object: r.object, detail: r.detail, fix: r.fix, advisorToo: advisorObjects.has(base) });
       }
-      // audit.sql に該当行がないアドバイザーの lint（自前のクエリに切り替えても取りこぼさないように）。
+      // audit.sql に行がない対象についてのアドバイザーの lint。すでに出ている対象についての別の lint は、別の行としては出さない。
       const ours = new Set(rows.map((r) => r.object.split(/[ (]/)[0]));
       for (const l of lints) {
         const obj = lintObject(l);
